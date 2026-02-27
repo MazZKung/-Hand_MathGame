@@ -1,0 +1,603 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Hand Math Game</title>
+<link href="https://fonts.googleapis.com/css2?family=Teko:wght@400;600;700&family=Noto+Sans+Thai:wght@300;400;600&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/control_utils/control_utils.js" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+<style>
+  :root {
+    --bg:      #08090f;
+    --surface: #10121d;
+    --border:  #1e2235;
+    --accent:  #f0d060;
+    --green:   #3ddc84;
+    --red:     #ff4f5e;
+    --blue:    #4fc3f7;
+    --text:    #dde3f5;
+    --muted:   #525a7a;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: 'Noto Sans Thai', sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 20px 16px 40px;
+    background-image:
+      radial-gradient(ellipse 60% 40% at 15% 0%, rgba(240,208,96,.07) 0%, transparent 70%),
+      radial-gradient(ellipse 50% 50% at 85% 100%, rgba(79,195,247,.05) 0%, transparent 70%);
+  }
+
+  /* ─── HEADER ─── */
+  header {
+    width: 100%;
+    max-width: 960px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-bottom: 18px;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 22px;
+  }
+  .logo {
+    font-family: 'Teko', sans-serif;
+    font-size: 2rem;
+    font-weight: 700;
+    letter-spacing: 1px;
+    color: var(--text);
+  }
+  .logo em { color: var(--accent); font-style: normal; }
+  .score-pills { display: flex; gap: 10px; }
+  .pill {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 6px 16px;
+    text-align: center;
+    min-width: 76px;
+  }
+  .pill-label { font-size: .65rem; color: var(--muted); text-transform: uppercase; letter-spacing: 1.5px; }
+  .pill-val { font-family: 'Teko', sans-serif; font-size: 1.6rem; line-height: 1.1; color: var(--accent); }
+
+  /* ─── LAYOUT ─── */
+  .layout {
+    width: 100%;
+    max-width: 960px;
+    display: grid;
+    grid-template-columns: 1fr 290px;
+    gap: 18px;
+    align-items: start;
+  }
+
+  /* ─── VIDEO ─── */
+  .video-wrap {
+    position: relative;
+    border-radius: 16px;
+    overflow: hidden;
+    background: #000;
+    border: 1.5px solid var(--border);
+    aspect-ratio: 4/3;
+  }
+  #inputVideo  { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
+  #outputCanvas{ position: absolute; inset: 0; width: 100%; height: 100%; }
+
+  /* countdown ring on video */
+  .timer-ring-wrap {
+    position: absolute;
+    top: 12px; right: 14px;
+    width: 72px; height: 72px;
+    pointer-events: none;
+  }
+  .timer-ring-wrap svg { transform: rotate(-90deg); }
+  #ringBg   { fill: none; stroke: rgba(255,255,255,.08); stroke-width: 5; }
+  #ringFill { fill: none; stroke: var(--accent); stroke-width: 5; stroke-linecap: round;
+              stroke-dasharray: 201; stroke-dashoffset: 0; transition: stroke-dashoffset .25s linear, stroke .25s; }
+  .timer-num {
+    position: absolute; inset: 0;
+    display: flex; align-items: center; justify-content: center;
+    font-family: 'Teko', sans-serif; font-size: 1.5rem; color: var(--accent);
+    pointer-events: none;
+  }
+
+  /* overlay labels on video */
+  .video-overlay {
+    position: absolute; inset: 0;
+    pointer-events: none;
+    display: flex; flex-direction: column; justify-content: flex-end;
+    padding: 14px;
+  }
+  .overlay-bar {
+    background: rgba(8,9,15,.7);
+    backdrop-filter: blur(6px);
+    border-radius: 10px;
+    padding: 10px 16px;
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .ov-question {
+    font-family: 'Teko', sans-serif;
+    font-size: 2.4rem;
+    color: var(--accent);
+    line-height: 1;
+  }
+  .ov-fingers {
+    font-family: 'Teko', sans-serif;
+    font-size: 1.5rem;
+    color: var(--blue);
+  }
+
+  /* result flash on video */
+  #resultFlash {
+    position: absolute; inset: 0;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    font-family: 'Teko', sans-serif;
+    font-size: 3.5rem;
+    font-weight: 700;
+    letter-spacing: 2px;
+    opacity: 0;
+    transition: opacity .2s;
+    pointer-events: none;
+    text-shadow: 0 0 30px currentColor;
+  }
+  #resultFlash.show { opacity: 1; }
+  #resultFlash .sub { font-size: 1.3rem; font-family: 'Noto Sans Thai', sans-serif; font-weight: 400; margin-top: 6px; }
+
+  /* start overlay */
+  #startOverlay {
+    position: absolute; inset: 0;
+    background: rgba(8,9,15,.88);
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    gap: 14px;
+    border-radius: 16px;
+  }
+  #startOverlay .big-icon { font-size: 4rem; }
+  #startOverlay p { color: var(--muted); font-size: .9rem; text-align: center; line-height: 1.7; }
+  .btn-start-big {
+    background: var(--accent);
+    color: #08090f;
+    border: none;
+    border-radius: 10px;
+    padding: 12px 32px;
+    font-family: 'Teko', sans-serif;
+    font-size: 1.4rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: transform .15s, box-shadow .15s;
+    letter-spacing: 1px;
+  }
+  .btn-start-big:hover { transform: scale(1.04); box-shadow: 0 0 20px rgba(240,208,96,.3); }
+
+  /* ─── SIDEBAR ─── */
+  .sidebar { display: flex; flex-direction: column; gap: 14px; }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 16px 18px;
+  }
+  .card-label {
+    font-size: .62rem; color: var(--muted);
+    text-transform: uppercase; letter-spacing: 2px;
+    margin-bottom: 10px;
+  }
+
+  /* result card */
+  #resultCard {
+    border-color: var(--border);
+    transition: border-color .3s, background .3s;
+  }
+  #resultCard.correct { border-color: var(--green); background: rgba(61,220,132,.08); }
+  #resultCard.wrong   { border-color: var(--red);   background: rgba(255,79,94,.08); }
+  #resultCard.timeout { border-color: var(--muted); background: rgba(82,90,122,.08); }
+  #resultText {
+    font-family: 'Teko', sans-serif;
+    font-size: 1.35rem;
+    line-height: 1.3;
+    min-height: 40px;
+    color: var(--text);
+  }
+  #resultCard.correct #resultText { color: var(--green); }
+  #resultCard.wrong   #resultText { color: var(--red); }
+  #resultCard.timeout #resultText { color: var(--muted); }
+
+  /* finger dots */
+  .finger-grid {
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+    gap: 5px;
+  }
+  .fdot {
+    aspect-ratio: 1;
+    border-radius: 7px;
+    background: rgba(255,255,255,.04);
+    border: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: center;
+    font-family: 'Teko', sans-serif;
+    font-size: .95rem;
+    color: var(--muted);
+    transition: background .15s, border-color .15s, color .15s;
+  }
+  .fdot.lit {
+    background: rgba(240,208,96,.15);
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+
+  /* how-to */
+  .how-to { font-size: .82rem; color: var(--muted); line-height: 1.85; }
+  .how-to strong { color: var(--text); }
+
+  /* buttons */
+  .btn-row { display: flex; flex-direction: column; gap: 8px; }
+  .btn {
+    width: 100%; padding: 10px;
+    font-family: 'Noto Sans Thai', sans-serif;
+    font-size: .9rem; font-weight: 600;
+    border-radius: 9px; border: none; cursor: pointer;
+    transition: transform .12s, opacity .12s;
+  }
+  .btn:active { transform: scale(.97); }
+  .btn-green  { background: var(--green); color: #08090f; }
+  .btn-ghost  { background: transparent; border: 1px solid var(--border); color: var(--muted); }
+  .btn-ghost:hover { border-color: var(--accent); color: var(--accent); }
+
+  @media (max-width: 680px) {
+    .layout { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">Hand <em>Math</em> Game</div>
+  <div class="score-pills">
+    <div class="pill">
+      <div class="pill-label">คะแนน</div>
+      <div class="pill-val" id="scoreVal">0</div>
+    </div>
+    <div class="pill">
+      <div class="pill-label">ทั้งหมด</div>
+      <div class="pill-val" id="totalVal">0</div>
+    </div>
+  </div>
+</header>
+
+<div class="layout">
+
+  <!-- VIDEO -->
+  <div class="video-wrap">
+    <video id="inputVideo" playsinline autoplay muted></video>
+    <canvas id="outputCanvas"></canvas>
+
+    <!-- countdown ring -->
+    <div class="timer-ring-wrap">
+      <svg viewBox="0 0 72 72" width="72" height="72">
+        <circle id="ringBg"   cx="36" cy="36" r="32"/>
+        <circle id="ringFill" cx="36" cy="36" r="32"/>
+      </svg>
+      <div class="timer-num" id="timerNum">10</div>
+    </div>
+
+    <!-- bottom bar -->
+    <div class="video-overlay">
+      <div class="overlay-bar">
+        <div class="ov-question" id="ovQuestion">? + ? = ?</div>
+        <div class="ov-fingers" id="ovFingers">🖐 —</div>
+      </div>
+    </div>
+
+    <!-- result flash -->
+    <div id="resultFlash"></div>
+
+    <!-- start overlay -->
+    <div id="startOverlay">
+      <div class="big-icon">🖐️</div>
+      <div style="font-family:'Teko',sans-serif;font-size:1.8rem;color:var(--text);">พร้อมเริ่มเกม?</div>
+      <p>ชูนิ้วตอบโจทย์บวก/ลบ<br>ระบบจับค่านิ้วเมื่อหมด 10 วินาที</p>
+      <button class="btn-start-big" onclick="startGame()">▶ เริ่มกล้อง</button>
+    </div>
+  </div>
+
+  <!-- SIDEBAR -->
+  <div class="sidebar">
+
+    <div class="card">
+      <div class="card-label">ผลลัพธ์</div>
+      <div id="resultCard" class="card" style="margin:-16px -18px;border:none;border-radius:0;border-top:1px solid var(--border);margin-top:10px;padding:12px 18px;">
+        <div id="resultText">รอคำตอบ...</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-label">นิ้วที่ชูอยู่ (0–10)</div>
+      <div class="finger-grid" id="fingerGrid"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-label">วิธีเล่น</div>
+      <div class="how-to">
+        1. กดเริ่มกล้อง อนุญาต camera<br>
+        2. อ่านโจทย์บวก/ลบจากหน้าจอ<br>
+        3. <strong>ชูนิ้วให้พร้อม</strong> ก่อนหมดเวลา<br>
+        4. ระบบจับค่านิ้ว<strong>ตอนหมด 10 วินาที</strong><br>
+        5. โจทย์ใหม่ขึ้นอัตโนมัติ
+      </div>
+    </div>
+
+    <div class="btn-row">
+      <button class="btn btn-ghost" onclick="resetScore()">↺ รีเซ็ตคะแนน</button>
+      <button class="btn btn-ghost" id="stopBtn" onclick="stopGame()" style="display:none;">■ หยุดกล้อง</button>
+    </div>
+
+  </div>
+</div>
+
+<!-- ═══════════════════════════ SCRIPT ═══════════════════════════ -->
+<script>
+// ─── Build finger dots ───
+const grid = document.getElementById('fingerGrid');
+for (let i = 0; i <= 10; i++) {
+  const d = document.createElement('div');
+  d.className = 'fdot';
+  d.id = 'fd' + i;
+  d.textContent = i;
+  grid.appendChild(d);
+}
+function setFingerDot(n) {
+  for (let i = 0; i <= 10; i++)
+    document.getElementById('fd' + i).classList.toggle('lit', i === n);
+}
+
+// ─── Game state ───
+const QUESTION_SEC = 10;
+const COOLDOWN_SEC = 2500; // ms
+const CIRCUMFERENCE = 2 * Math.PI * 32; // ≈201
+
+let score = 0, total = 0;
+let num1, num2, op, answer;
+let questionStart = null;
+let phase = 'idle'; // idle | playing | result
+let timerRAF = null;
+let cooldownTimeout = null;
+let currentFingers = 0;
+let cameraObj = null;
+
+// ─── MediaPipe Hands ───
+const hands = new Hands({ locateFile: f => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${f}` });
+hands.setOptions({
+  maxNumHands: 2,
+  modelComplexity: 1,
+  minDetectionConfidence: 0.75,
+  minTrackingConfidence: 0.65,
+});
+hands.onResults(onResults);
+
+// ─── Canvas ───
+const video   = document.getElementById('inputVideo');
+const canvas  = document.getElementById('outputCanvas');
+const ctx     = canvas.getContext('2d');
+
+function resizeCanvas() {
+  const w = video.videoWidth  || canvas.offsetWidth;
+  const h = video.videoHeight || canvas.offsetHeight;
+  if (canvas.width !== w || canvas.height !== h) {
+    canvas.width  = w;
+    canvas.height = h;
+  }
+}
+
+// ─── Finger counting ───
+// label ที่ส่งเข้ามาคือ mirroredLabel แล้ว (Left<->Right สลับกัน)
+// landmark x ยังเป็นพิกัดดิบจาก MediaPipe (ก่อน mirror)
+// ดังนั้น logic นิ้วโป้งต้องกลับข้างเพื่อชดเชย
+function countFingers(landmarks, mirroredLabel) {
+  let count = 0;
+  // Thumb: ใช้ original label (กลับ mirroredLabel กลับ) เพราะ x ยังไม่ถูก mirror
+  const originalLabel = mirroredLabel === 'Right' ? 'Left' : 'Right';
+  if (originalLabel === 'Right') { if (landmarks[4].x > landmarks[3].x) count++; }
+  else                           { if (landmarks[4].x < landmarks[3].x) count++; }
+  // Index–Pinky: tip vs pip (y ไม่เปลี่ยนแปลงจากการ mirror)
+  [[8,6],[12,10],[16,14],[20,18]].forEach(([tip, pip]) => {
+    if (landmarks[tip].y < landmarks[pip].y) count++;
+  });
+  return count;
+}
+
+// ─── Draw hand skeleton ───
+const CONNECTIONS = [
+  [0,1],[1,2],[2,3],[3,4],
+  [0,5],[5,6],[6,7],[7,8],
+  [5,9],[9,10],[10,11],[11,12],
+  [9,13],[13,14],[14,15],[15,16],
+  [13,17],[17,18],[18,19],[19,20],[0,17]
+];
+function drawHand(lms, w, h) {
+  // mirror x ให้ตรงกับภาพที่ flip แล้ว
+  const mx = lm => (1 - lm.x) * w;
+  const my = lm => lm.y * h;
+  ctx.strokeStyle = 'rgba(240,208,96,.7)';
+  ctx.lineWidth = 2;
+  CONNECTIONS.forEach(([a, b]) => {
+    ctx.beginPath();
+    ctx.moveTo(mx(lms[a]), my(lms[a]));
+    ctx.lineTo(mx(lms[b]), my(lms[b]));
+    ctx.stroke();
+  });
+  lms.forEach((lm, i) => {
+    ctx.beginPath();
+    ctx.arc(mx(lm), my(lm), i === 0 ? 5 : 3.5, 0, Math.PI * 2);
+    ctx.fillStyle = i === 0 ? 'var(--blue)' : 'rgba(255,255,255,.9)';
+    ctx.fill();
+  });
+}
+
+// ─── MediaPipe results ───
+function onResults(results) {
+  resizeCanvas();
+  const w = canvas.width, h = canvas.height;
+
+  // mirror draw
+  ctx.save();
+  ctx.translate(w, 0);
+  ctx.scale(-1, 1);
+  ctx.drawImage(results.image, 0, 0, w, h);
+  ctx.restore();
+
+  let fingers = 0;
+  if (results.multiHandLandmarks && results.multiHandLandmarks.length) {
+    results.multiHandLandmarks.forEach((lms, i) => {
+      const label = results.multiHandedness[i].label;
+      // mirror label because we flipped video
+      const mirroredLabel = label === 'Left' ? 'Right' : 'Left';
+      drawHand(lms, w, h);
+      fingers += countFingers(lms, mirroredLabel);
+    });
+  }
+
+  currentFingers = fingers;
+  document.getElementById('ovFingers').textContent = '🖐 ' + fingers;
+  setFingerDot(fingers);
+}
+
+// ─── Question ───
+function generateQuestion() {
+  op = Math.random() < .5 ? '+' : '-';
+  if (op === '+') {
+    num1 = Math.floor(Math.random() * 11);
+    num2 = Math.floor(Math.random() * (11 - num1));
+    answer = num1 + num2;
+  } else {
+    num1 = Math.floor(Math.random() * 11);
+    num2 = Math.floor(Math.random() * (num1 + 1));
+    answer = num1 - num2;
+  }
+  document.getElementById('ovQuestion').textContent = `${num1} ${op} ${num2} = ?`;
+}
+
+// ─── Timer ring ───
+function updateRing(remaining) {
+  const pct = remaining / QUESTION_SEC;
+  const offset = CIRCUMFERENCE * (1 - pct);
+  const ring = document.getElementById('ringFill');
+  ring.style.strokeDashoffset = offset;
+  ring.style.stroke = pct > .4 ? 'var(--accent)' : pct > .2 ? 'var(--blue)' : 'var(--red)';
+  const num = document.getElementById('timerNum');
+  num.textContent = Math.ceil(remaining);
+  num.style.color = ring.style.stroke;
+}
+
+// ─── Countdown loop ───
+function runTimer() {
+  if (phase !== 'playing') return;
+  const elapsed = (Date.now() - questionStart) / 1000;
+  const remaining = Math.max(0, QUESTION_SEC - elapsed);
+  updateRing(remaining);
+
+  if (remaining <= 0) {
+    checkAnswer();
+    return;
+  }
+  timerRAF = requestAnimationFrame(runTimer);
+}
+
+// ─── Check answer ───
+function checkAnswer() {
+  phase = 'result';
+  total++;
+
+  const flash = document.getElementById('resultFlash');
+  const card  = document.getElementById('resultCard');
+  const txt   = document.getElementById('resultText');
+
+  updateRing(0);
+
+  if (currentFingers === answer) {
+    score++;
+    flash.style.color = 'var(--green)';
+    flash.innerHTML = `✓ ถูกต้อง!<div class="sub">คำตอบ = ${answer}</div>`;
+    card.className = 'correct';
+    txt.textContent = `✓ ถูก! ${num1} ${op} ${num2} = ${answer}`;
+  } else {
+    flash.style.color = 'var(--red)';
+    flash.innerHTML = `✗ ผิด!<div class="sub">คุณชู ${currentFingers} | เฉลย ${answer}</div>`;
+    card.className = 'wrong';
+    txt.textContent = `✗ ผิด! คุณชู ${currentFingers} เฉลย = ${answer}`;
+  }
+
+  flash.classList.add('show');
+  document.getElementById('scoreVal').textContent = score;
+  document.getElementById('totalVal').textContent = total;
+
+  cooldownTimeout = setTimeout(() => {
+    cooldownTimeout = null;
+    if (phase !== 'idle') {
+      flash.classList.remove('show');
+      nextQuestion();
+    }
+  }, COOLDOWN_SEC);
+}
+
+function nextQuestion() {
+  generateQuestion();
+  questionStart = Date.now();
+  phase = 'playing';
+  updateRing(QUESTION_SEC);
+  document.getElementById('resultCard').className = '';
+  document.getElementById('resultText').textContent = 'รอคำตอบ...';
+  timerRAF = requestAnimationFrame(runTimer);
+}
+
+// ─── Game control ───
+async function startGame() {
+  document.getElementById('startOverlay').style.display = 'none';
+  document.getElementById('stopBtn').style.display = 'block';
+
+  const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' } });
+  video.srcObject = stream;
+  await new Promise(r => video.onloadedmetadata = r);
+  video.play();
+
+  cameraObj = new Camera(video, {
+    onFrame: async () => { await hands.send({ image: video }); },
+    width: 640, height: 480
+  });
+  cameraObj.start();
+
+  generateQuestion();
+  questionStart = Date.now();
+  phase = 'playing';
+  updateRing(QUESTION_SEC);
+  timerRAF = requestAnimationFrame(runTimer);
+}
+
+function stopGame() {
+  phase = 'idle';
+  cancelAnimationFrame(timerRAF);
+  if (cooldownTimeout) { clearTimeout(cooldownTimeout); cooldownTimeout = null; }
+  document.getElementById('resultFlash').classList.remove('show');
+  if (cameraObj) cameraObj.stop();
+  if (video.srcObject) video.srcObject.getTracks().forEach(t => t.stop());
+  document.getElementById('startOverlay').style.display = 'flex';
+  document.getElementById('stopBtn').style.display = 'none';
+  updateRing(QUESTION_SEC);
+}
+
+function resetScore() {
+  score = 0; total = 0;
+  document.getElementById('scoreVal').textContent = 0;
+  document.getElementById('totalVal').textContent = 0;
+  if (phase === 'playing') nextQuestion();
+}
+</script>
+</body>
+</html>
